@@ -1,0 +1,77 @@
+# HEAVY CI — no automatic trigger. Fired on demand at the branch tip via
+# CLI / API / MCP / PR "run-ci" comment. Reuses the build the light pipeline
+# already produced for this commit ("already been there, done that").
+version: 2.1
+
+parameters:
+  run_gpu_suite:
+    type: boolean
+    default: false
+
+jobs:
+  reuse-build:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - restore_cache:
+          name: Look for a build from a previous pipeline at this commit
+          keys:
+            - build-v1-{{ .Environment.CIRCLE_SHA1 }}
+      - run:
+          name: Skip compile on cache hit (rebuild-on-miss fallback)
+          command: |
+            if [ -f build/output.bin ]; then
+              echo "CACHE HIT — build already exists for ${CIRCLE_SHA1}."
+              echo "Skipping compile. Reusing:"
+              cat build/output.bin
+            else
+              echo "CACHE MISS — no prior build for ${CIRCLE_SHA1} (evicted or never built)."
+              echo "Falling back to a fresh compile..."
+              mkdir -p build
+              sleep 20
+              echo "artifact rebuilt from ${CIRCLE_SHA1} at $(date -u +%FT%TZ)" > build/output.bin
+            fi
+      - save_cache:
+          name: Ensure build is cached for any later pipeline at this commit
+          key: build-v1-{{ .Environment.CIRCLE_SHA1 }}
+          paths:
+            - build
+
+  heavy-integration-tests:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - build-v1-{{ .Environment.CIRCLE_SHA1 }}
+      - run:
+          name: Heavy integration suite (simulated)
+          command: |
+            echo "Running heavy integration tests against prebuilt artifact:"
+            cat build/output.bin
+            sleep 30
+
+  gpu-suite:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - run:
+          name: GPU/accelerator suite (simulated)
+          command: echo "GPU suite requested — running accelerator validation." && sleep 10
+
+workflows:
+  heavy:
+    jobs:
+      - reuse-build
+      - heavy-integration-tests:
+          requires:
+            - reuse-build
+      # Expression-based job filter: this job only enters the graph when the
+      # parameter is set OR we're on main. Note the bare expression — no << >>.
+      - gpu-suite:
+          requires:
+            - reuse-build
+          filters: |
+            pipeline.parameters.run_gpu_suite or pipeline.git.branch == "main"
