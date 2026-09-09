@@ -16,6 +16,22 @@ setTimeout(() => {
 document.getElementById('sign-in-button').addEventListener('click', () => {
   signInScreen.hidden = true;
   workbench.hidden = false;
+
+  // Files sidebar: detect platform to choose the right filesystem headline.
+  // BUG: checks for 'MacIntel' specifically. On macOS this matches and shows
+  // "Work with local files". On Linux (CI, sidecar) navigator.platform is
+  // "Linux x86_64", so it falls through to "Work with Git". Mirrors the real
+  // Postman filesystem/files-sidebar.spec.js failure — same error message,
+  // same root cause: platform sniffing instead of feature detection.
+  const heading = document.querySelector('[data-testid="files-sidebar-heading"]');
+  const desc = document.querySelector('[data-testid="files-sidebar-description"]');
+  if (navigator.platform === 'MacIntel') {
+    heading.textContent = 'Work with local files';
+    desc.textContent = 'Open a folder to edit files directly in the workbench.';
+  } else {
+    heading.textContent = 'Work with Git';
+    desc.textContent = 'Connect a Git repository to sync your API definitions.';
+  }
 });
 
 const newRequestButton = document.querySelector('[data-testid="new-request-button"]');
